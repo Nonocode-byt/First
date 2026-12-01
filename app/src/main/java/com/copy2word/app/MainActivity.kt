@@ -243,17 +243,9 @@ private fun formatWhatsAppReport(raw: String): String {
     }
     finishMessage()
 
-    val groups = linkedMapOf(
-        "أعمال الكهرباء" to mutableListOf<String>(),
-        "أعمال الزراعة والتجميل" to mutableListOf<String>(),
-        "أعمال الري والمياه" to mutableListOf<String>(),
-        "أعمال النظافة ورفع المخلفات" to mutableListOf<String>(),
-        "أعمال أخرى" to mutableListOf<String>()
-    )
-
-    cleaned.forEach { message ->
+    fun categoryFor(message: String): String {
         val value = message.lowercase()
-        val category = when {
+        return when {
             listOf("كشاف", "كهرب", "شبكه", "شبكة", "كابل", "عمود", "أعمدة", "اناره", "إنارة", "بورن", "صوديوم", "ليد").any { value.contains(it) } ->
                 "أعمال الكهرباء"
             listOf("رى ", "ري ", "مياه", "عداد", "أحواض", "احواض", "رى", "ري").any { value.contains(it) } ->
@@ -264,28 +256,31 @@ private fun formatWhatsAppReport(raw: String): String {
                 "أعمال الزراعة والتجميل"
             else -> "أعمال أخرى"
         }
-        groups.getValue(category).add(message)
     }
 
+    // Write categories in the order they first appear. Never regroup messages
+    // by category, because that changes the original WhatsApp message order.
     return buildString {
-        append("تقرير الأعمال\n\n")
-        groups.forEach { (heading, messages) ->
-            if (messages.isNotEmpty()) {
-                append(heading).append('\n')
-                messages.forEach { message ->
-                    append(message).append('\n')
-                }
-                append('\n')
+        append("تقرير الأعمال\\n\\n")
+        var previousCategory: String? = null
+        cleaned.forEach { message ->
+            val category = categoryFor(message)
+            if (category != previousCategory) {
+                if (previousCategory != null) append('\\n')
+                append(category).append('\\n')
+                previousCategory = category
             }
+            append(message).append('\\n')
         }
     }.trim()
 }
 
+private object DocxWriter
 private object DocxWriter {
     fun create(text: String): ByteArray {
         val paragraphs = text.split("\n").joinToString("") { line ->
             val escaped = xmlEscape(line)
-            """<w:p><w:pPr><w:bidi/><w:jc w:val="right"/></w:pPr><w:r><w:rPr><w:rtl/><w:lang w:val="ar-EG"/><w:sz w:val="28"/><w:szCs w:val="28"/></w:rPr><w:t xml:space="preserve">$escaped</w:t></w:r></w:p>"""
+            """<w:p><w:pPr><w:bidi/><w:jc w:val="right"/></w:pPr><w:r><w:rPr><w:rFonts w:ascii="Calibri" w:hAnsi="Calibri" w:eastAsia="Calibri" w:cs="Calibri"/><w:rtl/><w:lang w:val="ar-EG" w:bidi="ar-EG"/><w:sz w:val="24"/><w:szCs w:val="24"/></w:rPr><w:t xml:space="preserve">$escaped</w:t></w:r></w:p>"""
         }
         val document = """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>$paragraphs<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440"/><w:bidi w:val="1"/></w:sectPr></w:body></w:document>"""
@@ -294,7 +289,7 @@ private object DocxWriter {
         val rels = """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>"""
         val styles = """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:docDefaults><w:rPrDefault><w:rPr><w:rtl/><w:lang w:val="ar-EG" w:bidi="ar-EG"/><w:sz w:val="28"/><w:szCs w:val="28"/></w:rPr></w:rPrDefault><w:pPrDefault><w:pPr><w:bidi/><w:jc w:val="right"/></w:pPr></w:pPrDefault></w:docDefaults><w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/><w:pPr><w:bidi/><w:jc w:val="right"/></w:pPr><w:rPr><w:rtl/><w:lang w:val="ar-EG" w:bidi="ar-EG"/></w:rPr></w:style></w:styles>"""
+<w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="Calibri" w:hAnsi="Calibri" w:eastAsia="Calibri" w:cs="Calibri"/><w:rtl/><w:lang w:val="ar-EG" w:bidi="ar-EG"/><w:sz w:val="24"/><w:szCs w:val="24"/></w:rPr></w:rPrDefault><w:pPrDefault><w:pPr><w:bidi/><w:jc w:val="right"/></w:pPr></w:pPrDefault></w:docDefaults><w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/><w:pPr><w:bidi/><w:jc w:val="right"/></w:pPr><w:rPr><w:rFonts w:ascii="Calibri" w:hAnsi="Calibri" w:eastAsia="Calibri" w:cs="Calibri"/><w:rtl/><w:lang w:val="ar-EG" w:bidi="ar-EG"/><w:sz w:val="24"/><w:szCs w:val="24"/></w:rPr></w:style></w:styles>"""
         val stylesRel = """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>"""
         val output = ByteArrayOutputStream()
