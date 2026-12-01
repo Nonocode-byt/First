@@ -261,21 +261,20 @@ private fun formatWhatsAppReport(raw: String): String {
     // Write categories in the order they first appear. Never regroup messages
     // by category, because that changes the original WhatsApp message order.
     return buildString {
-        append("تقرير الأعمال\\n\\n")
+        append("تقرير الأعمال\n\n")
         var previousCategory: String? = null
         cleaned.forEach { message ->
             val category = categoryFor(message)
             if (category != previousCategory) {
-                if (previousCategory != null) append('\\n')
-                append(category).append('\\n')
+                if (previousCategory != null) append('\n')
+                append(category).append('\n')
                 previousCategory = category
             }
-            append(message).append('\\n')
+            append(message).append('\n')
         }
     }.trim()
 }
 
-private object DocxWriter
 private object DocxWriter {
     fun create(text: String): ByteArray {
         val paragraphs = text.split("\n").joinToString("") { line ->
