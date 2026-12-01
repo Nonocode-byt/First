@@ -22,9 +22,11 @@ jobs:
           gradle-version: "8.9"
       - name: Build debug APK
         run: gradle --no-daemon assembleDebug
+      - name: Rename APK for download
+        run: cp app/build/outputs/apk/debug/app-debug.apk app/build/outputs/apk/debug/Copy2Word.apk
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: Copy2Word-debug
-          path: app/build/outputs/apk/debug/app-debug.apk
+          name: Copy2Word-apk
+          path: app/build/outputs/apk/debug/Copy2Word.apk
           if-no-files-found: error
