@@ -29,6 +29,7 @@ import androidx.compose.ui.unit.sp
 
 /** Fonts offered in the app. Every one of them carries Arabic glyphs. */
 private val FONT_CHOICES = listOf(
+    "Simplified Arabic",
     "Traditional Arabic",
     "Arial",
     "Tahoma",
@@ -36,7 +37,7 @@ private val FONT_CHOICES = listOf(
     "Simplified Arabic",
     "Times New Roman"
 )
-private const val DEFAULT_FONT = "Traditional Arabic"
+private const val DEFAULT_FONT = "Simplified Arabic"
 
 class MainActivity : ComponentActivity() {
     private var pendingDoc: ByteArray? = null

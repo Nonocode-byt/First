@@ -64,14 +64,14 @@ object DocxWriter {
     }
 
     private fun paragraph(block: DocBlock, font: String): String = when (block.kind) {
-        BlockKind.TITLE -> paragraphXml(block.text, font, "Title", bold = true, size = 28, before = 0, after = 0, bullet = false, indentStart = 0)
-        BlockKind.PARENT -> paragraphXml(block.text, font, null, bold = false, size = 24, before = 0, after = 0, bullet = false, indentStart = 0)
+        BlockKind.TITLE -> paragraphXml(block.text, font, null, bold = false, size = 32, before = 0, after = 0, bullet = false, indentStart = 0)
+        BlockKind.PARENT -> paragraphXml(block.text, font, null, bold = false, size = 32, before = 0, after = 0, bullet = false, indentStart = 0)
         // A sub-item sits one level inside the parent item above it, and two
         // levels when the line was indented in the source text.
-        BlockKind.SUBITEM -> paragraphXml(block.text, font, null, bold = false, size = 24, before = 0, after = 0, bullet = false, indentStart = 720 * block.level.coerceAtLeast(1))
-        BlockKind.BODY -> paragraphXml(block.text, font, null, bold = false, size = 24, before = 0, after = 0, bullet = false, indentStart = 0)
-        BlockKind.BULLET -> paragraphXml(block.text, font, null, bold = false, size = 24, before = 0, after = 0, bullet = true, indentStart = 360)
-        BlockKind.SPACER -> paragraphXml("", font, null, bold = false, size = 24, before = 0, after = 0, bullet = false, indentStart = 0)
+        BlockKind.SUBITEM -> paragraphXml(block.text, font, null, bold = false, size = 32, before = 0, after = 0, bullet = false, indentStart = 720 * block.level.coerceAtLeast(1))
+        BlockKind.BODY -> paragraphXml(block.text, font, null, bold = false, size = 32, before = 0, after = 0, bullet = false, indentStart = 0)
+        BlockKind.BULLET -> paragraphXml(block.text, font, null, bold = false, size = 32, before = 0, after = 0, bullet = true, indentStart = 360)
+        BlockKind.SPACER -> paragraphXml("", font, null, bold = false, size = 32, before = 0, after = 0, bullet = false, indentStart = 0)
     }
 
     private fun paragraphXml(
@@ -141,7 +141,7 @@ object DocxWriter {
     private val SERIF_FONTS = setOf("Traditional Arabic", "Times New Roman", "Simplified Arabic")
 
     private fun styles(font: String): String {
-        val baseRpr = """<w:rPr><w:rFonts w:ascii="$font" w:hAnsi="$font" w:cs="$font" w:hint="cs"/><w:sz w:val="24"/><w:szCs w:val="24"/><w:rtl/><w:lang w:val="en-US" w:bidi="ar-EG"/></w:rPr>"""
+        val baseRpr = """<w:rPr><w:rFonts w:ascii="$font" w:hAnsi="$font" w:cs="$font" w:hint="cs"/><w:sz w:val="32"/><w:szCs w:val="32"/><w:rtl/><w:lang w:val="en-US" w:bidi="ar-EG"/></w:rPr>"""
         val basePpr = """<w:pPr><w:bidi/><w:jc w:val="left"/></w:pPr>"""
         val titleRpr = """<w:rPr><w:rFonts w:ascii="$font" w:hAnsi="$font" w:cs="$font" w:hint="cs"/><w:b/><w:bCs/><w:sz w:val="28"/><w:szCs w:val="28"/><w:rtl/><w:lang w:val="en-US" w:bidi="ar-EG"/></w:rPr>"""
         return """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
