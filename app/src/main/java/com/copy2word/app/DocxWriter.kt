@@ -95,7 +95,10 @@ object DocxWriter {
     /** Schema order for CT_RPr: rFonts, b, bCs, sz, szCs, rtl, lang. */
     private fun runProps(font: String, bold: Boolean, size: Int): String {
         val b = if (bold) "<w:b/><w:bCs/>" else ""
-        return """<w:rPr><w:rFonts w:ascii="$font" w:hAnsi="$font" w:cs="$font"/>$b<w:sz w:val="$size"/><w:szCs w:val="$size"/><w:rtl/><w:lang w:val="en-US" w:bidi="ar-EG"/></w:rPr>"""
+        // w:hint="cs" tells Word to use the complex-script font for characters
+        // whose script is ambiguous (spaces, digits, punctuation) instead of the
+        // Latin one, so an Arabic line keeps a single font end to end.
+        return """<w:rPr><w:rFonts w:ascii="$font" w:hAnsi="$font" w:cs="$font" w:hint="cs"/>$b<w:sz w:val="$size"/><w:szCs w:val="$size"/><w:rtl/><w:lang w:val="en-US" w:bidi="ar-EG"/></w:rPr>"""
     }
 
     // ------------------------------------------------------------------ parts
@@ -128,9 +131,9 @@ object DocxWriter {
     private val SERIF_FONTS = setOf("Traditional Arabic", "Times New Roman", "Simplified Arabic")
 
     private fun styles(font: String): String {
-        val baseRpr = """<w:rPr><w:rFonts w:ascii="$font" w:hAnsi="$font" w:cs="$font"/><w:sz w:val="24"/><w:szCs w:val="24"/><w:rtl/><w:lang w:val="en-US" w:bidi="ar-EG"/></w:rPr>"""
+        val baseRpr = """<w:rPr><w:rFonts w:ascii="$font" w:hAnsi="$font" w:cs="$font" w:hint="cs"/><w:sz w:val="24"/><w:szCs w:val="24"/><w:rtl/><w:lang w:val="en-US" w:bidi="ar-EG"/></w:rPr>"""
         val basePpr = """<w:pPr><w:bidi/><w:jc w:val="left"/></w:pPr>"""
-        val titleRpr = """<w:rPr><w:rFonts w:ascii="$font" w:hAnsi="$font" w:cs="$font"/><w:b/><w:bCs/><w:sz w:val="32"/><w:szCs w:val="32"/><w:rtl/><w:lang w:val="en-US" w:bidi="ar-EG"/></w:rPr>"""
+        val titleRpr = """<w:rPr><w:rFonts w:ascii="$font" w:hAnsi="$font" w:cs="$font" w:hint="cs"/><w:b/><w:bCs/><w:sz w:val="32"/><w:szCs w:val="32"/><w:rtl/><w:lang w:val="en-US" w:bidi="ar-EG"/></w:rPr>"""
         return """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <w:styles xmlns:w="$NS"><w:docDefaults><w:rPrDefault>$baseRpr</w:rPrDefault><w:pPrDefault>$basePpr</w:pPrDefault></w:docDefaults><w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/><w:qFormat/>$basePpr$baseRpr</w:style><w:style w:type="paragraph" w:styleId="Title"><w:name w:val="Title"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:qFormat/><w:pPr><w:bidi/><w:spacing w:before="0" w:after="240"/><w:jc w:val="left"/></w:pPr>$titleRpr</w:style></w:styles>"""
     }
