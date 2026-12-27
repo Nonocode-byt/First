@@ -26,9 +26,17 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import java.io.ByteArrayOutputStream
-import java.util.zip.ZipEntry
-import java.util.zip.ZipOutputStream
+
+/** Fonts offered in the app. Every one of them carries Arabic glyphs. */
+private val FONT_CHOICES = listOf(
+    "Arial",
+    "Tahoma",
+    "Traditional Arabic",
+    "Sakkal Majalla",
+    "Simplified Arabic",
+    "Times New Roman"
+)
+private const val DEFAULT_FONT = "Arial"
 
 class MainActivity : ComponentActivity() {
     private var pendingDoc: ByteArray? = null
@@ -58,12 +66,18 @@ class MainActivity : ComponentActivity() {
             "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
         )) { uri: Uri? -> if (uri != null) writeDoc(uri) }
         setContent {
+            var fontFamily by remember { mutableStateOf(prefs.getString("font", DEFAULT_FONT) ?: DEFAULT_FONT) }
             Copy2WordScreen(
                 folderChosen = savedFolderUri != null,
+                fontFamily = fontFamily,
+                onFontChange = {
+                    fontFamily = it
+                    prefs.edit().putString("font", it).apply()
+                },
                 onChooseFolder = { folderLauncher.launch(null) },
                 onExport = { name, text ->
                     pendingName = safeName(name)
-                    pendingDoc = DocxWriter.create(text)
+                    pendingDoc = DocxWriter.create(blocksFromText(text), fontFamily)
                     val savedTree = savedFolderUri?.let(Uri::parse)
                     if (savedTree != null) saveIntoChosenFolder(savedTree)
                     else exportLauncher.launch(pendingName)
@@ -89,14 +103,17 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun writeDoc(uri: Uri) {
+        val bytes = pendingDoc ?: return
         try {
             val output = contentResolver.openOutputStream(uri)
                 ?: throw IllegalStateException("تعذر فتح الملف للكتابة")
-            output.use { it.write(pendingDoc ?: byteArrayOf()) }
+            output.use { it.write(bytes) }
+            pendingDoc = null
             Toast.makeText(this, "تم حفظ ملف Word بنجاح", Toast.LENGTH_LONG).show()
         } catch (e: Exception) {
+            // Keep the document so the same save can be retried into another folder.
             Toast.makeText(this, "تعذر حفظ الملف: ${e.localizedMessage}", Toast.LENGTH_LONG).show()
-        } finally { pendingDoc = null }
+        }
     }
 
     private fun safeName(value: String): String {
@@ -111,6 +128,8 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun Copy2WordScreen(
     folderChosen: Boolean,
+    fontFamily: String,
+    onFontChange: (String) -> Unit,
     onChooseFolder: () -> Unit,
     onExport: (String, String) -> Unit
 ) {
@@ -147,8 +166,9 @@ private fun Copy2WordScreen(
                             OutlinedButton(onClick = {
                                 val copied = clipboard.primaryClip?.getItemAt(0)?.coerceToText(context)?.toString().orEmpty()
                                 if (copied.isNotBlank()) {
-                                    // Keep every paste action, including repeated identical text, in tap order.
-                                    draft = if (draft.isBlank()) copied.trim() else draft.trimEnd() + "  " + copied.trimStart()
+                                    // Each paste starts on its own line, so every message stays a
+                                    // separate paragraph in the Word file.
+                                    draft = if (draft.isBlank()) copied.trim() else draft.trimEnd() + "\n" + copied.trim()
                                     Toast.makeText(context, "تمت إضافة النص بالترتيب", Toast.LENGTH_SHORT).show()
                                 } else Toast.makeText(context, "مفيش نص منسوخ في Clipboard", Toast.LENGTH_SHORT).show()
                             }, modifier = Modifier.fillMaxWidth()) { Text("لصق من Clipboard") }
@@ -157,9 +177,10 @@ private fun Copy2WordScreen(
                                     Toast.makeText(context, "الصق الرسائل الأول", Toast.LENGTH_SHORT).show()
                                 } else {
                                     draft = formatWhatsAppReport(draft)
-                                    Toast.makeText(context, "تم تنسيق التقرير بدون ترقيم للأسطر", Toast.LENGTH_SHORT).show()
+                                    Toast.makeText(context, "تم تنسيق التقرير", Toast.LENGTH_SHORT).show()
                                 }
                             }, modifier = Modifier.fillMaxWidth()) { Text("تنسيق التقرير") }
+                            FontPicker(fontFamily, onFontChange)
                             Text(
                                 if (folderChosen) "مكان الحفظ: المجلد الذي اخترته مسبقًا" else "اضغط الزر بالأسفل لاختيار مجلد الحفظ أول مرة",
                                 color = Color(0xFF68758B), fontSize = 12.sp
@@ -204,8 +225,10 @@ private fun Copy2WordScreen(
                 }
                 item {
                     Button(onClick = {
-                        if (snippets.isNotEmpty()) onExport("anwr", snippets.joinToString("\n\n--------------------\n\n"))
-                        else Toast.makeText(context, "أضف نص واحد على الأقل للتجميعة", Toast.LENGTH_SHORT).show()
+                        if (snippets.isNotEmpty()) {
+                            // One blank line between snippets: separate paragraphs, not a dash ruler.
+                            onExport(fileName, snippets.joinToString("\n\n"))
+                        } else Toast.makeText(context, "أضف نص واحد على الأقل للتجميعة", Toast.LENGTH_SHORT).show()
                     }, enabled = snippets.isNotEmpty(), modifier = Modifier.fillMaxWidth().height(52.dp)) { Text("حفظ كل النصوص في ملف Word واحد") }
                 }
             }
@@ -213,94 +236,26 @@ private fun Copy2WordScreen(
     }
 }
 
-private fun formatWhatsAppReport(raw: String): String {
-    val headerPatterns = listOf(
-        Regex("""^\s*\[[^\]]+\]\s*.*?:\s?(.*)$"""),
-        Regex("""^\s*\d{1,2}[/-]\d{1,2}[/-]\d{2,4},?\s+\d{1,2}:\d{2}\s*(?:AM|PM|ص|م)?\s*-\s*[^:]+:\s?(.*)$""", RegexOption.IGNORE_CASE)
-    )
-    val cleaned = mutableListOf<String>()
-    var current = StringBuilder()
-
-    fun finishMessage() {
-        val value = current.toString().trim()
-        if (value.isNotBlank()) cleaned.add(value)
-        current = StringBuilder()
-    }
-
-    raw.replace("\r\n", "\n").replace('\r', '\n').lines().forEach { original ->
-        val line = original.trimEnd()
-        val match = headerPatterns.firstNotNullOfOrNull { it.matchEntire(line) }
-        if (match != null) {
-            finishMessage()
-            val body = match.groupValues[1].trim()
-            if (body.isNotBlank()) current.append(body)
-        } else if (line.isBlank()) {
-            if (current.isNotEmpty()) current.append('\n')
-        } else {
-            if (current.isNotEmpty()) current.append('\n')
-            current.append(line)
-        }
-    }
-    finishMessage()
-
-    fun categoryFor(message: String): String {
-        val value = message.lowercase()
-        return when {
-            listOf("كشاف", "كهرب", "شبكه", "شبكة", "كابل", "عمود", "أعمدة", "اناره", "إنارة", "بورن", "صوديوم", "ليد").any { value.contains(it) } ->
-                "أعمال الكهرباء"
-            listOf("رى ", "ري ", "مياه", "عداد", "أحواض", "احواض", "رى", "ري").any { value.contains(it) } ->
-                "أعمال الري والمياه"
-            listOf("مخلفات", "نظافة", "نظافه", "تحميل").any { value.contains(it) } ->
-                "أعمال النظافة ورفع المخلفات"
-            listOf("شجر", "أشجار", "اشجار", "نخيل", "نخله", "نخلة", "فيكس", "أسيجة", "اسيجه", "قص الستارة", "تقليم", "تهذيب").any { value.contains(it) } ->
-                "أعمال الزراعة والتجميل"
-            else -> "أعمال أخرى"
-        }
-    }
-
-    // Write categories in the order they first appear. Never regroup messages
-    // by category, because that changes the original WhatsApp message order.
-    return buildString {
-        append("تقرير الأعمال\n\n")
-        var previousCategory: String? = null
-        cleaned.forEach { message ->
-            val category = categoryFor(message)
-            if (category != previousCategory) {
-                if (previousCategory != null) append('\n')
-                append(category).append('\n')
-                previousCategory = category
+@Composable
+private fun FontPicker(fontFamily: String, onFontChange: (String) -> Unit) {
+    var expanded by remember { mutableStateOf(false) }
+    Column(Modifier.fillMaxWidth()) {
+        Text("خط الملف", fontSize = 14.sp, color = Color(0xFF68758B))
+        Box {
+            OutlinedButton(onClick = { expanded = true }, modifier = Modifier.fillMaxWidth()) {
+                Text(fontFamily)
             }
-            append(message).append('\n')
-        }
-    }.trim()
-}
-
-private object DocxWriter {
-    fun create(text: String): ByteArray {
-        val paragraphs = text.split("\n").joinToString("") { line ->
-            val escaped = xmlEscape(line)
-            """<w:p><w:pPr><w:bidi w:val="1"/><w:jc w:val="right"/></w:pPr><w:r><w:rPr><w:rFonts w:ascii="Calibri" w:hAnsi="Calibri" w:eastAsia="Calibri" w:cs="Calibri"/><w:rtl w:val="1"/><w:lang w:val="ar-EG" w:bidi="ar-EG"/><w:sz w:val="24"/><w:szCs w:val="24"/></w:rPr><w:t xml:space="preserve">$escaped</w:t></w:r></w:p>"""
-        }
-        val document = """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>$paragraphs<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440"/><w:bidi w:val="1"/></w:sectPr></w:body></w:document>"""
-        val types = """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/><Override PartName="/word/settings.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.settings+xml"/></Types>"""
-        val rels = """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>"""
-        val styles = """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="Calibri" w:hAnsi="Calibri" w:eastAsia="Calibri" w:cs="Calibri"/><w:rtl w:val="1"/><w:lang w:val="ar-EG" w:bidi="ar-EG"/><w:sz w:val="24"/><w:szCs w:val="24"/></w:rPr></w:rPrDefault><w:pPrDefault><w:pPr><w:bidi w:val="1"/><w:jc w:val="right"/></w:pPr></w:pPrDefault></w:docDefaults><w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/><w:pPr><w:bidi w:val="1"/><w:jc w:val="right"/></w:pPr><w:rPr><w:rFonts w:ascii="Calibri" w:hAnsi="Calibri" w:eastAsia="Calibri" w:cs="Calibri"/><w:rtl w:val="1"/><w:lang w:val="ar-EG" w:bidi="ar-EG"/><w:sz w:val="24"/><w:szCs w:val="24"/></w:rPr></w:style></w:styles>"""
-        val settings = """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<w:settings xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:themeFontLang w:val="ar-EG" w:eastAsia="ar-EG" w:bidi="ar-EG"/><w:compat><w:compatSetting w:name="compatibilityMode" w:uri="http://schemas.microsoft.com/office/word" w:val="15"/></w:compat></w:settings>"""
-        val stylesRel = """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/settings" Target="settings.xml"/></Relationships>"""
-        val output = ByteArrayOutputStream()
-        ZipOutputStream(output).use { zip ->
-            fun entry(name: String, value: String) {
-                zip.putNextEntry(ZipEntry(name)); zip.write(value.toByteArray(Charsets.UTF_8)); zip.closeEntry()
+            DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+                FONT_CHOICES.forEach { choice ->
+                    DropdownMenuItem(
+                        text = { Text(choice) },
+                        onClick = {
+                            expanded = false
+                            onFontChange(choice)
+                        }
+                    )
+                }
             }
-            entry("[Content_Types].xml", types); entry("_rels/.rels", rels); entry("word/document.xml", document); entry("word/_rels/document.xml.rels", stylesRel); entry("word/styles.xml", styles); entry("word/settings.xml", settings)
         }
-        return output.toByteArray()
     }
-    private fun xmlEscape(value: String): String = value.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;").replace("'", "&apos;")
 }
