@@ -9,9 +9,9 @@ import java.util.zip.ZipOutputStream
  * the document; it writes blocks, so headings, body lines and bullets keep their
  * meaning in Word instead of collapsing into one flat paragraph style.
  */
-enum class BlockKind { TITLE, BODY, BULLET, SPACER }
+enum class BlockKind { TITLE, PARENT, SUBITEM, BODY, BULLET, SPACER }
 
-data class DocBlock(val kind: BlockKind, val text: String = "")
+data class DocBlock(val kind: BlockKind, val text: String = "", val level: Int = 0)
 
 /**
  * Builds a right-to-left Word document.
@@ -64,10 +64,14 @@ object DocxWriter {
     }
 
     private fun paragraph(block: DocBlock, font: String): String = when (block.kind) {
-        BlockKind.TITLE -> paragraphXml(block.text, font, "Title", bold = true, size = 32, before = 0, after = 240, bullet = false)
-        BlockKind.BODY -> paragraphXml(block.text, font, null, bold = false, size = 24, before = 0, after = 60, bullet = false)
-        BlockKind.BULLET -> paragraphXml(block.text, font, null, bold = false, size = 24, before = 0, after = 60, bullet = true)
-        BlockKind.SPACER -> paragraphXml("", font, null, bold = false, size = 24, before = 0, after = 0, bullet = false)
+        BlockKind.TITLE -> paragraphXml(block.text, font, "Title", bold = true, size = 32, before = 0, after = 160, bullet = false, indentStart = 0)
+        BlockKind.PARENT -> paragraphXml(block.text, font, null, bold = false, size = 24, before = 0, after = 0, bullet = false, indentStart = 0)
+        // A sub-item sits one level inside the parent item above it, and two
+        // levels when the line was indented in the source text.
+        BlockKind.SUBITEM -> paragraphXml(block.text, font, null, bold = false, size = 24, before = 0, after = 0, bullet = false, indentStart = 720 * block.level.coerceAtLeast(1))
+        BlockKind.BODY -> paragraphXml(block.text, font, null, bold = false, size = 24, before = 0, after = 0, bullet = false, indentStart = 0)
+        BlockKind.BULLET -> paragraphXml(block.text, font, null, bold = false, size = 24, before = 0, after = 0, bullet = true, indentStart = 360)
+        BlockKind.SPACER -> paragraphXml("", font, null, bold = false, size = 24, before = 0, after = 0, bullet = false, indentStart = 0)
     }
 
     private fun paragraphXml(
@@ -78,10 +82,15 @@ object DocxWriter {
         size: Int,
         before: Int,
         after: Int,
-        bullet: Boolean
+        bullet: Boolean,
+        indentStart: Int
     ): String {
         val pStyle = if (styleId == null) "" else """<w:pStyle w:val="$styleId"/>"""
-        val ind = if (bullet) """<w:ind w:start="360" w:hanging="360"/>""" else ""
+        val ind = when {
+            bullet -> """<w:ind w:start="$indentStart" w:hanging="360"/>"""
+            indentStart > 0 -> """<w:ind w:start="$indentStart"/>"""
+            else -> ""
+        }
         val rpr = runProps(font, bold, size)
         val body = if (bullet) "\u2022 $text" else text
         val content = if (body.isEmpty()) {

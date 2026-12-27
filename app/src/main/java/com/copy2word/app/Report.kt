@@ -173,23 +173,60 @@ internal fun stabilizeTrailingPunctuation(line: String): String {
     return if (LATIN_TAIL.containsMatchIn(before)) trimmed + "\u200E" else line
 }
 
+/** A line that is already a list item with a real bullet character. */
 internal fun bulletText(line: String): String? {
-    for (marker in listOf("• ", "- ", "* ", "● ")) {
+    for (marker in listOf("• ", "* ", "● ")) {
         if (line.startsWith(marker)) return line.removePrefix(marker).trim()
     }
     return null
 }
 
+/** "أ- ", "ب- ", "١- ", "1- ": a parent item in an Arabic letter. Kept as text. */
+private val PARENT_ITEM = Regex("""^[أ-ي٠-٩0-9]{1,3}\s*[-–—]\s*""")
+
+internal fun isParentItem(line: String): Boolean = PARENT_ITEM.containsMatchIn(line)
+
+/**
+ * A dash at the start of a line is a sub-item, not a bullet: the letter keeps
+ * the dash and the line is indented inside the parent item above it. Two or
+ * more leading spaces push it one level deeper.
+ */
+internal fun subItemLevel(raw: String): Int {
+    val trimmed = raw.trimStart()
+    if (!(trimmed.startsWith("- ") || trimmed.startsWith("– ") || trimmed.startsWith("— "))) return 0
+    val spaces = raw.length - trimmed.length
+    return if (spaces >= 2) 2 else 1
+}
+
+/**
+ * The first line is the document title when it is short, is not a WhatsApp
+ * header, does not end like a sentence, and the text carries more lines after
+ * it. That is what turns «إدارة الأزمات والكوارث» or «تقرير الأعمال» into the
+ * heading of the letter instead of another body line.
+ */
+internal fun isTitleLine(raw: String, remainingContentLines: Int): Boolean {
+    val line = stripBidi(raw).trim()
+    if (line.isEmpty() || remainingContentLines < 2) return false
+    if (line.length > 45) return false
+    if (line.any { it == ':' } || line.endsWith("،") || line.endsWith(".") || line.endsWith("؟")) return false
+    val (_, hadHeader) = parseLine(line, emptySet(), allowNameOnly = false)
+    if (hadHeader) return false
+    if (subItemLevel(raw) > 0 || bulletText(line) != null || isParentItem(line)) return false
+    return true
+}
+
 /**
  * Turns the visible text into document blocks. Whatever the text box shows is
- * what the Word file contains: the title line becomes the document title, a
- * line that already starts as a list item becomes a Word bullet, and every
- * other line stays its own paragraph. No structure is invented.
+ * what the Word file contains: a short first line becomes the document title,
+ * «أ-» lines stay parent items, lines starting with a dash become indented
+ * sub-items, real bullet characters stay bullets, and every other line stays
+ * its own paragraph.
  */
 internal fun blocksFromText(text: String): List<DocBlock> {
     val lines = text.replace("\r\n", "\n").replace('\r', '\n').split("\n")
+    val contentLines = lines.count { stripBidi(it).isNotBlank() }
     val blocks = mutableListOf<DocBlock>()
-    var titlePending = true
+    var seenContent = 0
     for (raw in lines) {
         val line = stripBidi(raw).trim()
         if (line.isEmpty()) {
@@ -197,12 +234,15 @@ internal fun blocksFromText(text: String): List<DocBlock> {
             continue
         }
         val bullet = bulletText(line)
+        val level = subItemLevel(raw)
         when {
-            line == REPORT_TITLE && titlePending -> blocks.add(DocBlock(BlockKind.TITLE, line))
+            seenContent == 0 && isTitleLine(raw, contentLines - 1) -> blocks.add(DocBlock(BlockKind.TITLE, line))
             bullet != null -> blocks.add(DocBlock(BlockKind.BULLET, stabilizeTrailingPunctuation(bullet)))
+            level > 0 -> blocks.add(DocBlock(BlockKind.SUBITEM, stabilizeTrailingPunctuation(line), level))
+            isParentItem(line) -> blocks.add(DocBlock(BlockKind.PARENT, stabilizeTrailingPunctuation(line)))
             else -> blocks.add(DocBlock(BlockKind.BODY, stabilizeTrailingPunctuation(line)))
         }
-        titlePending = false
+        seenContent++
     }
     while (blocks.isNotEmpty() && blocks.last().kind == BlockKind.SPACER) blocks.removeAt(blocks.size - 1)
     return blocks
