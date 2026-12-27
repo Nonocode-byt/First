@@ -123,7 +123,38 @@ object DocxWriter {
 <w:styles xmlns:w="$NS"><w:docDefaults><w:rPrDefault>$baseRpr</w:rPrDefault><w:pPrDefault>$basePpr</w:pPrDefault></w:docDefaults><w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/><w:qFormat/>$basePpr$baseRpr</w:style><w:style w:type="paragraph" w:styleId="Title"><w:name w:val="Title"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:qFormat/><w:pPr><w:bidi/><w:spacing w:before="0" w:after="240"/><w:jc w:val="left"/></w:pPr>$titleRpr</w:style></w:styles>"""
     }
 
-    private fun xmlEscape(value: String): String = value
+    /**
+     * Removes characters XML 1.0 forbids and escapes the rest. A stray control
+     * character from a copy-paste would otherwise make the whole package
+     * unreadable, and Word answers that with a repair prompt.
+     */
+    private fun sanitize(value: String): String {
+        val sb = StringBuilder(value.length)
+        var i = 0
+        while (i < value.length) {
+            val ch = value[i]
+            when {
+                ch == '\t' || ch == '\n' || ch == '\r' -> sb.append(ch)
+                ch.code < 0x20 -> {}                 // other C0 controls
+                ch.code in 0x7F..0x9F -> {}          // DEL and C1 controls
+                ch == '\uFEFF' -> {}                 // stray byte-order mark
+                ch == '\uFFFE' || ch == '\uFFFF' -> {}
+                Character.isHighSurrogate(ch) -> {
+                    if (i + 1 < value.length && Character.isLowSurrogate(value[i + 1])) {
+                        sb.append(ch).append(value[i + 1])
+                        i++
+                    }
+                    // a lone high surrogate is dropped
+                }
+                Character.isLowSurrogate(ch) -> {}   // a lone low surrogate is dropped
+                else -> sb.append(ch)
+            }
+            i++
+        }
+        return sb.toString()
+    }
+
+    private fun xmlEscape(value: String): String = sanitize(value)
         .replace("&", "&amp;")
         .replace("<", "&lt;")
         .replace(">", "&gt;")
