@@ -174,7 +174,7 @@ internal fun stabilizeTrailingPunctuation(line: String): String {
 }
 
 internal fun bulletText(line: String): String? {
-    for (marker in listOf("• ", "- ", "* ", "– ", "— ", "● ")) {
+    for (marker in listOf("• ", "- ", "* ", "● ")) {
         if (line.startsWith(marker)) return line.removePrefix(marker).trim()
     }
     return null

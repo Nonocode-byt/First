@@ -112,8 +112,20 @@ object DocxWriter {
     private fun settings(): String = """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <w:settings xmlns:w="$NS"><w:defaultTabStop w:val="720"/><w:compat><w:compatSetting w:name="compatibilityMode" w:uri="http://schemas.microsoft.com/office/word" w:val="15"/></w:compat><w:themeFontLang w:val="en-US" w:bidi="ar-EG"/></w:settings>"""
 
-    private fun fontTable(font: String): String = """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<w:fonts xmlns:w="$NS"><w:font w:name="$font"><w:charset w:val="00"/><w:family w:val="swiss"/><w:pitch w:val="variable"/></w:font></w:fonts>"""
+    /**
+     * Every font the app offers is an Arabic-capable font, so the entry declares
+     * the Arabic character set (0xB2) rather than the ANSI one (0x00). Word uses
+     * this value to choose a substitute when the font is missing, and with 0x00
+     * it can pick a Latin-only font and lose the Arabic text. The family is a
+     * style hint: roman for the Naskh/serif faces, swiss for the rest.
+     */
+    private fun fontTable(font: String): String {
+        val family = if (font in SERIF_FONTS) "roman" else "swiss"
+        return """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:fonts xmlns:w="$NS"><w:font w:name="$font"><w:charset w:val="B2"/><w:family w:val="$family"/><w:pitch w:val="variable"/></w:font></w:fonts>"""
+    }
+
+    private val SERIF_FONTS = setOf("Traditional Arabic", "Times New Roman", "Simplified Arabic")
 
     private fun styles(font: String): String {
         val baseRpr = """<w:rPr><w:rFonts w:ascii="$font" w:hAnsi="$font" w:cs="$font"/><w:sz w:val="24"/><w:szCs w:val="24"/><w:rtl/><w:lang w:val="en-US" w:bidi="ar-EG"/></w:rPr>"""
