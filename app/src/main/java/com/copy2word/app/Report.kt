@@ -113,6 +113,7 @@ internal fun formatWhatsAppReport(raw: String): String {
     }
 
     // Pass 2: drop every header, keep the messages in their original order.
+    var sawHeader = false
     val messages = mutableListOf<String>()
     var current = StringBuilder()
 
@@ -134,11 +135,15 @@ internal fun formatWhatsAppReport(raw: String): String {
             if (hadHeader) finishMessage()
             continue
         }
-        if (hadHeader) finishMessage() else if (current.isNotEmpty()) current.append('\n')
+        if (hadHeader) { sawHeader = true; finishMessage() } else if (current.isNotEmpty()) current.append('\n')
         current.append(body)
         noContentYet = false
     }
     finishMessage()
+
+    // The «تقرير الأعمال» title belongs to a WhatsApp dump. A letter pasted
+    // into the app has no headers, so it keeps its own first line as the title.
+    if (!sawHeader) return messages.joinToString("\n\n")
 
     return buildString {
         append(REPORT_TITLE)

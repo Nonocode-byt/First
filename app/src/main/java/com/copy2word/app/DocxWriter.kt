@@ -64,7 +64,7 @@ object DocxWriter {
     }
 
     private fun paragraph(block: DocBlock, font: String): String = when (block.kind) {
-        BlockKind.TITLE -> paragraphXml(block.text, font, "Title", bold = true, size = 32, before = 0, after = 160, bullet = false, indentStart = 0)
+        BlockKind.TITLE -> paragraphXml(block.text, font, "Title", bold = true, size = 26, before = 0, after = 0, bullet = false, indentStart = 0)
         BlockKind.PARENT -> paragraphXml(block.text, font, null, bold = false, size = 24, before = 0, after = 0, bullet = false, indentStart = 0)
         // A sub-item sits one level inside the parent item above it, and two
         // levels when the line was indented in the source text.
@@ -142,9 +142,9 @@ object DocxWriter {
     private fun styles(font: String): String {
         val baseRpr = """<w:rPr><w:rFonts w:ascii="$font" w:hAnsi="$font" w:cs="$font" w:hint="cs"/><w:sz w:val="24"/><w:szCs w:val="24"/><w:rtl/><w:lang w:val="en-US" w:bidi="ar-EG"/></w:rPr>"""
         val basePpr = """<w:pPr><w:bidi/><w:jc w:val="left"/></w:pPr>"""
-        val titleRpr = """<w:rPr><w:rFonts w:ascii="$font" w:hAnsi="$font" w:cs="$font" w:hint="cs"/><w:b/><w:bCs/><w:sz w:val="32"/><w:szCs w:val="32"/><w:rtl/><w:lang w:val="en-US" w:bidi="ar-EG"/></w:rPr>"""
+        val titleRpr = """<w:rPr><w:rFonts w:ascii="$font" w:hAnsi="$font" w:cs="$font" w:hint="cs"/><w:b/><w:bCs/><w:sz w:val="26"/><w:szCs w:val="26"/><w:rtl/><w:lang w:val="en-US" w:bidi="ar-EG"/></w:rPr>"""
         return """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<w:styles xmlns:w="$NS"><w:docDefaults><w:rPrDefault>$baseRpr</w:rPrDefault><w:pPrDefault>$basePpr</w:pPrDefault></w:docDefaults><w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/><w:qFormat/>$basePpr$baseRpr</w:style><w:style w:type="paragraph" w:styleId="Title"><w:name w:val="Title"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:qFormat/><w:pPr><w:bidi/><w:spacing w:before="0" w:after="240"/><w:jc w:val="left"/></w:pPr>$titleRpr</w:style></w:styles>"""
+<w:styles xmlns:w="$NS"><w:docDefaults><w:rPrDefault>$baseRpr</w:rPrDefault><w:pPrDefault>$basePpr</w:pPrDefault></w:docDefaults><w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/><w:qFormat/>$basePpr$baseRpr</w:style><w:style w:type="paragraph" w:styleId="Title"><w:name w:val="Title"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:qFormat/><w:pPr><w:bidi/><w:spacing w:before="0" w:after="0"/><w:jc w:val="left"/></w:pPr>$titleRpr</w:style></w:styles>"""
     }
 
     /**
