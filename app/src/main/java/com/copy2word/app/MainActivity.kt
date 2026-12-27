@@ -226,8 +226,8 @@ private fun Copy2WordScreen(
                 item {
                     Button(onClick = {
                         if (snippets.isNotEmpty()) {
-                            // One blank line between snippets: separate paragraphs, not a dash ruler.
-                            onExport(fileName, snippets.joinToString("\n\n"))
+                            // Snippets follow each other with no blank line added between them.
+                            onExport(fileName, snippets.joinToString("\n"))
                         } else Toast.makeText(context, "أضف نص واحد على الأقل للتجميعة", Toast.LENGTH_SHORT).show()
                     }, enabled = snippets.isNotEmpty(), modifier = Modifier.fillMaxWidth().height(52.dp)) { Text("حفظ كل النصوص في ملف Word واحد") }
                 }

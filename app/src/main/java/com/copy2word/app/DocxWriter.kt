@@ -60,11 +60,11 @@ object DocxWriter {
         }
         if (body.isEmpty()) body.append(paragraph(DocBlock(BlockKind.BODY, ""), font))
         return """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<w:document xmlns:w="$NS"><w:body>$body<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="720" w:footer="720" w:gutter="0"/><w:bidi/><w:docGrid w:linePitch="360"/></w:sectPr></w:body></w:document>"""
+<w:document xmlns:w="$NS"><w:body>$body<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="764" w:right="746" w:bottom="720" w:left="540" w:header="360" w:footer="360" w:gutter="0"/><w:bidi/></w:sectPr></w:body></w:document>"""
     }
 
     private fun paragraph(block: DocBlock, font: String): String = when (block.kind) {
-        BlockKind.TITLE -> paragraphXml(block.text, font, "Title", bold = true, size = 26, before = 0, after = 0, bullet = false, indentStart = 0)
+        BlockKind.TITLE -> paragraphXml(block.text, font, "Title", bold = true, size = 28, before = 0, after = 0, bullet = false, indentStart = 0)
         BlockKind.PARENT -> paragraphXml(block.text, font, null, bold = false, size = 24, before = 0, after = 0, bullet = false, indentStart = 0)
         // A sub-item sits one level inside the parent item above it, and two
         // levels when the line was indented in the source text.
@@ -83,7 +83,8 @@ object DocxWriter {
         before: Int,
         after: Int,
         bullet: Boolean,
-        indentStart: Int
+        indentStart: Int,
+        line: Int = 240
     ): String {
         val pStyle = if (styleId == null) "" else """<w:pStyle w:val="$styleId"/>"""
         val ind = when {
@@ -98,7 +99,7 @@ object DocxWriter {
         } else {
             """<w:r>$rpr<w:t xml:space="preserve">${xmlEscape(body)}</w:t></w:r>"""
         }
-        return """<w:p><w:pPr>$pStyle<w:bidi/><w:spacing w:before="$before" w:after="$after"/>$ind<w:jc w:val="left"/>$rpr</w:pPr>$content</w:p>"""
+        return """<w:p><w:pPr>$pStyle<w:bidi/><w:spacing w:before="$before" w:after="$after" w:line="$line" w:lineRule="auto"/>$ind<w:jc w:val="left"/>$rpr</w:pPr>$content</w:p>"""
     }
 
     /** Schema order for CT_RPr: rFonts, b, bCs, sz, szCs, rtl, lang. */
@@ -142,7 +143,7 @@ object DocxWriter {
     private fun styles(font: String): String {
         val baseRpr = """<w:rPr><w:rFonts w:ascii="$font" w:hAnsi="$font" w:cs="$font" w:hint="cs"/><w:sz w:val="24"/><w:szCs w:val="24"/><w:rtl/><w:lang w:val="en-US" w:bidi="ar-EG"/></w:rPr>"""
         val basePpr = """<w:pPr><w:bidi/><w:jc w:val="left"/></w:pPr>"""
-        val titleRpr = """<w:rPr><w:rFonts w:ascii="$font" w:hAnsi="$font" w:cs="$font" w:hint="cs"/><w:b/><w:bCs/><w:sz w:val="26"/><w:szCs w:val="26"/><w:rtl/><w:lang w:val="en-US" w:bidi="ar-EG"/></w:rPr>"""
+        val titleRpr = """<w:rPr><w:rFonts w:ascii="$font" w:hAnsi="$font" w:cs="$font" w:hint="cs"/><w:b/><w:bCs/><w:sz w:val="28"/><w:szCs w:val="28"/><w:rtl/><w:lang w:val="en-US" w:bidi="ar-EG"/></w:rPr>"""
         return """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <w:styles xmlns:w="$NS"><w:docDefaults><w:rPrDefault>$baseRpr</w:rPrDefault><w:pPrDefault>$basePpr</w:pPrDefault></w:docDefaults><w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/><w:qFormat/>$basePpr$baseRpr</w:style><w:style w:type="paragraph" w:styleId="Title"><w:name w:val="Title"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:qFormat/><w:pPr><w:bidi/><w:spacing w:before="0" w:after="0"/><w:jc w:val="left"/></w:pPr>$titleRpr</w:style></w:styles>"""
     }

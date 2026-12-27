@@ -6,8 +6,6 @@ package com.copy2word.app
 
 internal val BIDI_MARKS = Regex("[\u200e\u200f\u202a-\u202e\u2066-\u2069]")
 
-internal const val REPORT_TITLE = "تقرير الأعمال"
-
 // ---------------------------------------------------------------------------
 // WhatsApp headers
 // ---------------------------------------------------------------------------
@@ -40,6 +38,21 @@ private val TIME_ONLY_HEADER = Regex(
 )
 
 private val NAME_HEADER = Regex("""^([^:\r\n]{1,60}?):\s?""")
+
+/**
+ * Lines WhatsApp writes by itself: a deleted message, a voice message, a call.
+ * They are not part of the letter and are dropped, whatever the locale.
+ */
+private val SYSTEM_LINE = Regex(
+    """^(?:تم\s+حذف\s+هذه\s+الرسالة|هذه\s+الرسالة\s+تم\s+حذفها|تم\s+الحذف|""" +
+        """رسالة\s+صوتية(?:\s*\(\s*[0-9:\u0660-\u0669]+\s*\))?|""" +
+        """مكالمة\s+صوتية(?:\s+فائتة)?|مكالمة\s+فيديو(?:\s+فائتة)?|""" +
+        """this\s+message\s+was\s+deleted|you\s+deleted\s+this\s+message|""" +
+        """voice\s+message(?:\s*\([0-9:]+\))?|missed\s+(?:voice|video)\s+call)\.?$""",
+    RegexOption.IGNORE_CASE
+)
+
+internal fun isSystemLine(text: String): Boolean = SYSTEM_LINE.matches(text.trim())
 
 /** Labels that look like "Name:" but are content, never a sender. */
 private val CONTENT_LABELS = setOf(
@@ -113,7 +126,6 @@ internal fun formatWhatsAppReport(raw: String): String {
     }
 
     // Pass 2: drop every header, keep the messages in their original order.
-    var sawHeader = false
     val messages = mutableListOf<String>()
     var current = StringBuilder()
 
@@ -130,28 +142,20 @@ internal fun formatWhatsAppReport(raw: String): String {
             continue
         }
         val (body, hadHeader) = parseLine(line, senders, allowNameOnly = noContentYet)
-        if (body.isBlank()) {
+        if (body.isBlank() || isSystemLine(body)) {
             // A header on its own line ends the previous message.
             if (hadHeader) finishMessage()
             continue
         }
-        if (hadHeader) { sawHeader = true; finishMessage() } else if (current.isNotEmpty()) current.append('\n')
+        if (hadHeader) finishMessage() else if (current.isNotEmpty()) current.append('\n')
         current.append(body)
         noContentYet = false
     }
     finishMessage()
 
-    // The «تقرير الأعمال» title belongs to a WhatsApp dump. A letter pasted
-    // into the app has no headers, so it keeps its own first line as the title.
-    if (!sawHeader) return messages.joinToString("\n\n")
-
-    return buildString {
-        append(REPORT_TITLE)
-        messages.forEach { message ->
-            append("\n\n")
-            append(message)
-        }
-    }
+    // Nothing is added in front of or between the lines: the letter's own first
+    // line stays its title, and the lines stay as compact as the original.
+    return messages.joinToString("\n")
 }
 
 // ---------------------------------------------------------------------------
