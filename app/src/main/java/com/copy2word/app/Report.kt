@@ -19,34 +19,115 @@ internal val BIDI_MARKS = Regex("[\u200e\u200f\u202a-\u202e\u2066-\u2069]")
 //   أنور: text                         (group chat, name and no date)
 //   ٢٧‏/١٢‏/٢٠٢٦، ١:٥٨ ص                (date and no name, nothing after it)
 
-private const val DIGITS = "[0-9\u0660-\u0669\u06F0-\u06F9]"
+private const val ARABIC_DIGITS = "\u0660\u0661\u0662\u0663\u0664\u0665\u0666\u0667\u0668\u0669"
+private const val PERSIAN_DIGITS = "\u06F0\u06F1\u06F2\u06F3\u06F4\u06F5\u06F6\u06F7\u06F8\u06F9"
 
-private val BRACKET_HEADER = Regex("""^\[\s*[^\]\r\n]{1,60}\]\s*""")
+/** Arabic-Indic and Persian digits become ASCII, so one pattern reads every locale. */
+internal fun normalizeDigits(value: String): String {
+    val out = StringBuilder(value.length)
+    for (ch in value) {
+        val ar = ARABIC_DIGITS.indexOf(ch)
+        val fa = PERSIAN_DIGITS.indexOf(ch)
+        when {
+            ar >= 0 -> out.append('0' + ar)
+            fa >= 0 -> out.append('0' + fa)
+            else -> out.append(ch)
+        }
+    }
+    return out.toString()
+}
 
-private val DATED_HEADER = Regex(
-    """^(?:[A-Za-z]{3,10}|[\u0600-\u06FF]{3,10})?[،,]?\s*""" +
-        DIGITS + """{1,2}\s*[/\-.]\s*""" + DIGITS + """{1,2}\s*[/\-.]\s*""" + DIGITS + """{2,4}""" +
-        """\s*[،,]?\s+""" + DIGITS + """{1,2}\s*[:.]\s*""" + DIGITS + """{2}(?:\s*[:.]\s*""" + DIGITS + """{2})?""" +
-        """\s*(?:AM|PM|ص|م|صباحا|مساء)?\s*(?:[-–—]\s*)?""",
+// A date, a time, or the day word WhatsApp writes instead of a date.
+private val DATE_PART = Regex("""^[0-9]{1,4}\s*[/.\-]\s*[0-9]{1,2}(?:\s*[/.\-]\s*[0-9]{1,4})?""")
+private val TIME_PART = Regex(
+    """^[0-9]{1,2}\s*[:.]\s*[0-9]{2}(?:\s*[:.]\s*[0-9]{2})?""" +
+        """(?:\s*(?:AM|PM|ص|م|صباحا|مساء|صباحاً|مساءً))?""",
     RegexOption.IGNORE_CASE
 )
+private val BRACKET_PART = Regex("""^\[\s*([^\]]{0,60})\]\s*""")
+private val NAME_HEADER = Regex("""^([^:\r\n]{1,60}?)\s*:\s*""")
 
-private val TIME_ONLY_HEADER = Regex(
-    """^""" + DIGITS + """{1,2}\s*[:.]\s*""" + DIGITS + """{2}(?:\s*[:.]\s*""" + DIGITS + """{2})?\s*""" +
-        """(?:AM|PM|ص|م)?\s*(?:[-–—]\s*)?""",
-    RegexOption.IGNORE_CASE
+/** Day words that stand in for a date in a copied message. */
+private val DAY_WORDS = listOf(
+    "اليوم", "أمس", "امس", "الأحد", "الاحد", "الإثنين", "الاثنين", "الثلاثاء",
+    "الأربعاء", "الاربعاء", "الخميس", "الجمعة", "الجمعه", "السبت",
+    "today", "yesterday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"
 )
 
-private val NAME_HEADER = Regex("""^([^:\r\n]{1,60}?):\s?""")
+/** Characters that only separate the parts of a header. */
+private const val SEPARATORS = " \t-–—،,|:"
+
+private fun trimSeparators(value: String): String = value.trimStart(*SEPARATORS.toCharArray())
+
+/** True when the whole value is a date, a time or a day word, and nothing else. */
+private fun looksLikeStamp(value: String): Boolean {
+    var rest = trimSeparators(normalizeDigits(value).trim())
+    var saw = false
+    while (rest.isNotEmpty()) {
+        val date = DATE_PART.find(rest)
+        if (date != null && date.range.first == 0) { rest = trimSeparators(rest.substring(date.range.last + 1)); saw = true; continue }
+        val time = TIME_PART.find(rest)
+        if (time != null && time.range.first == 0) { rest = trimSeparators(rest.substring(time.range.last + 1)); saw = true; continue }
+        val day = DAY_WORDS.firstOrNull { rest.startsWith(it, ignoreCase = true) }
+        if (day != null) { rest = trimSeparators(rest.substring(day.length)); saw = true; continue }
+        break
+    }
+    return saw && rest.isEmpty()
+}
+
+/**
+ * Removes the date, the time and the day word from the front of a line, in any
+ * order and any number of times. Returns what is left and whether anything was
+ * removed. A date that follows the start of real text is left alone.
+ */
+internal fun stripStamps(line: String): Pair<String, Boolean> {
+    var s = line.trimStart()
+    var saw = false
+    var changed = true
+    while (changed) {
+        changed = false
+        val norm = normalizeDigits(s)
+        val bracket = BRACKET_PART.find(norm)
+        if (bracket != null && bracket.range.first == 0 && looksLikeStamp(bracket.groupValues[1])) {
+            s = s.substring(bracket.range.last + 1).trimStart()
+            saw = true; changed = true; continue
+        }
+        if (saw) {
+            val trimmed = trimSeparators(s)
+            if (trimmed != s) { s = trimmed; changed = true }
+        }
+        val rest = normalizeDigits(s)
+        val date = DATE_PART.find(rest)
+        if (date != null && date.range.first == 0) {
+            s = s.substring(date.range.last + 1); saw = true; changed = true; continue
+        }
+        val time = TIME_PART.find(rest)
+        if (time != null && time.range.first == 0) {
+            s = s.substring(time.range.last + 1); saw = true; changed = true; continue
+        }
+        val day = DAY_WORDS.firstOrNull { rest.startsWith(it, ignoreCase = true) }
+        if (day != null) {
+            val after = trimSeparators(rest.substring(day.length))
+            val onlyDay = rest.substring(day.length).isBlank()
+            val stampFollows = DATE_PART.find(after)?.range?.first == 0 || TIME_PART.find(after)?.range?.first == 0
+            if (onlyDay || stampFollows) {
+                s = s.substring(day.length); saw = true; changed = true; continue
+            }
+        }
+    }
+    return s.trimStart() to saw
+}
+
+internal fun stripDateTime(line: String): String = stripStamps(line).first
 
 /**
  * Lines WhatsApp writes by itself: a deleted message, a voice message, a call.
  * They are not part of the letter and are dropped, whatever the locale.
  */
 private val SYSTEM_LINE = Regex(
-    """^(?:تم\s+حذف\s+هذه\s+الرسالة|هذه\s+الرسالة\s+تم\s+حذفها|تم\s+الحذف|""" +
-        """رسالة\s+صوتية(?:\s*\(\s*[0-9:\u0660-\u0669]+\s*\))?|""" +
-        """مكالمة\s+صوتية(?:\s+فائتة)?|مكالمة\s+فيديو(?:\s+فائتة)?|""" +
+    """^(?:تم\s+حذف\s+هذه\s+الرسالة|تم\s+حذف\s+الرسالة|هذه\s+الرسالة\s+(?:تم\s+حذفها|حُذفت|حذفت)|تم\s+الحذف|""" +
+        """رسالة\s+صوتية(?:\s*\(\s*[0-9:\u0660-\u0669\u06F0-\u06F9]+\s*\))?|""" +
+        """مكالمة\s+(?:صوتية|فيديو|فائتة|واردة|صادرة)(?:\s+(?:فائتة|واردة|صادرة))?|""" +
         """this\s+message\s+was\s+deleted|you\s+deleted\s+this\s+message|""" +
         """voice\s+message(?:\s*\([0-9:]+\))?|missed\s+(?:voice|video)\s+call)\.?$""",
     RegexOption.IGNORE_CASE
@@ -56,57 +137,64 @@ internal fun isSystemLine(text: String): Boolean = SYSTEM_LINE.matches(text.trim
 
 /** Labels that look like "Name:" but are content, never a sender. */
 private val CONTENT_LABELS = setOf(
-    "ملاحظة", "ملاحظه", "تنبيه", "ملحوظة", "ملحوظه", "بند", "عنوان", "الموضوع", "الخلاصة"
+    "ملاحظة", "ملاحظه", "تنبيه", "ملحوظة", "ملحوظه", "بند", "عنوان", "الموضوع", "الخلاصة",
+    "المرجع", "التاريخ", "رقم", "بشأن", "نسخة", "مرفقات", "صادر", "وارد", "ملحق", "الوقت"
 )
 
-internal fun looksLikeSender(name: String): Boolean =
-    name.isNotEmpty() && name.length <= 40 && name.none { it.isDigit() } &&
-        name.split(' ').size <= 3 && name !in CONTENT_LABELS
+private fun cleanName(raw: String): String = raw.trim().trimStart('~', ' ', '-', '–', '—').trim()
 
-/** Removes a leading bracketed date, date, or time, repeating while one matches. */
-internal fun stripDateTime(line: String): String {
-    var s = line.trimStart()
-    while (true) {
-        val bracket = BRACKET_HEADER.find(s)
-        val dated = DATED_HEADER.find(s)
-        val timeOnly = TIME_ONLY_HEADER.find(s)
-        val match = when {
-            bracket != null && bracket.range.first == 0 -> bracket
-            dated != null && dated.range.first == 0 -> dated
-            timeOnly != null && timeOnly.range.first == 0 -> timeOnly
-            else -> null
-        } ?: break
-        s = s.substring(match.range.last + 1).trimStart()
-    }
-    return s
+/**
+ * WhatsApp marks a sender that is not in the address book with «~», and labels
+ * the user's own messages «أنت». Both are a sender wherever they appear.
+ */
+private fun isMarkedSender(raw: String, cleaned: String): Boolean =
+    raw.trimStart().startsWith("~") || cleaned == "أنت" || cleaned == "انت" ||
+        cleaned.equals("you", ignoreCase = true)
+
+/**
+ * A sender name, a phone number or «أنت». A line that reads like a sentence,
+ * carries punctuation, or is a label inside the letter is never a sender.
+ */
+internal fun looksLikeSender(name: String): Boolean {
+    val n = cleanName(name)
+    if (n.isEmpty() || n.length > 40) return false
+    if (n.any { it == ':' || it == '.' || it == '؟' || it == '!' }) return false
+    if (n.any { it in "-–—،,؛;()[]«»\"" }) return false
+    if (n.split(Regex("\\s+")).size > 4) return false
+    if (n in CONTENT_LABELS) return false
+    if (looksLikeStamp(n)) return false
+    return true
 }
 
 /**
- * Returns the message text with the WhatsApp header removed, plus whether a
- * header was removed at all. A sender name is removed when a date was just
- * removed, when the same sender appears in a dated header elsewhere in the
- * paste, or when the line is the first one (a single copied message).
+ * Returns the line without its WhatsApp header, plus whether a header was
+ * removed. The date and time are removed wherever they sit in front of the
+ * message; a sender name is removed when it came with a date, when the same
+ * name appears in a dated header elsewhere in the paste, or when the line is
+ * one of the first three lines of the text.
  */
 internal fun parseLine(line: String, senders: Set<String>, allowNameOnly: Boolean): Pair<String, Boolean> {
-    val withoutDate = stripDateTime(line)
-    var text = withoutDate
-    var hadHeader = withoutDate != line.trimStart()
+    val trimmed = line.trimStart()
+    val (rest, sawStamp) = stripStamps(trimmed)
+    if (sawStamp && rest.isBlank()) return "" to true
 
-    val nameMatch = NAME_HEADER.find(text)
+    val source = if (sawStamp) rest else trimmed
+    val nameMatch = NAME_HEADER.find(source)
     if (nameMatch != null && nameMatch.range.first == 0) {
-        val name = nameMatch.groupValues[1].trim()
-        if (looksLikeSender(name) && (hadHeader || name in senders || allowNameOnly)) {
-            text = text.substring(nameMatch.range.last + 1).trimStart()
-            hadHeader = true
+        val name = cleanName(nameMatch.groupValues[1])
+        val marked = isMarkedSender(nameMatch.groupValues[1], name)
+        if (looksLikeSender(name) && (sawStamp || marked || name in senders || allowNameOnly)) {
+            return source.substring(nameMatch.range.last + 1).trimStart() to true
         }
     }
-    return text to hadHeader
+    // A date with no sender in front of it: a header only when it opened the text.
+    if (sawStamp && allowNameOnly) return rest to true
+    return trimmed to false
 }
 
 /**
- * Builds the report: the title, then his own text with every WhatsApp header
- * removed and every message kept as its own paragraph. No category lines are
- * invented and no message is reordered.
+ * Builds the report: his own text with every WhatsApp header removed, one
+ * paragraph per line. No line is invented, reordered or reworded.
  */
 internal fun formatWhatsAppReport(raw: String): String {
     val lines = raw.replace("\r\n", "\n").replace('\r', '\n')
@@ -116,13 +204,11 @@ internal fun formatWhatsAppReport(raw: String): String {
     // Pass 1: sender names that appear in a dated header anywhere in the paste.
     val senders = mutableSetOf<String>()
     for (line in lines) {
-        val withoutDate = stripDateTime(line)
-        if (withoutDate == line.trimStart()) continue
-        val nameMatch = NAME_HEADER.find(withoutDate)
-        if (nameMatch != null && nameMatch.range.first == 0) {
-            val name = nameMatch.groupValues[1].trim()
-            if (looksLikeSender(name)) senders.add(name)
-        }
+        val (rest, sawStamp) = stripStamps(line)
+        if (!sawStamp) continue
+        val nameMatch = NAME_HEADER.find(rest) ?: continue
+        val name = cleanName(nameMatch.groupValues[1])
+        if (looksLikeSender(name)) senders.add(name)
     }
 
     // Pass 2: drop every header, keep the messages in their original order.
@@ -135,13 +221,15 @@ internal fun formatWhatsAppReport(raw: String): String {
         current = StringBuilder()
     }
 
-    var noContentYet = true
+    var seen = 0
     for (line in lines) {
         if (line.isBlank()) {
             if (current.isNotEmpty()) current.append('\n')
             continue
         }
-        val (body, hadHeader) = parseLine(line, senders, allowNameOnly = noContentYet)
+        val early = seen < 3
+        val (body, hadHeader) = parseLine(line, senders, allowNameOnly = early)
+        seen++
         if (body.isBlank() || isSystemLine(body)) {
             // A header on its own line ends the previous message.
             if (hadHeader) finishMessage()
@@ -149,7 +237,6 @@ internal fun formatWhatsAppReport(raw: String): String {
         }
         if (hadHeader) finishMessage() else if (current.isNotEmpty()) current.append('\n')
         current.append(body)
-        noContentYet = false
     }
     finishMessage()
 
